@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>SwiftTrack - Client Portal Demo</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    body { background-color: #f8f9fa; padding: 30px; }
+    .card { max-width: 700px; margin: auto; }
+    #status { min-height: 150px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card shadow p-4">
+      <h2 class="text-center mb-4 text-primary">SwiftTrack Client Portal (Demo)</h2>
+
+      <form id="orderForm">
+        <!-- Client ID removed per request -->
+
+        <div class="mb-3">
+          <label for="items" class="form-label fw-bold">Items (comma separated)</label>
+          <input type="text" class="form-control" id="items" value="Laptop, Charger, Mouse" placeholder="e.g. Laptop, Charger" required>
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label fw-bold">Delivery Address</label>
+          <div class="row g-3">
+            <div class="col-md-6">
+              <input type="text" class="form-control" id="street" placeholder="Street (e.g. No 12, Galle Road)" required>
+            </div>
+            <div class="col-md-4">
+              <input type="text" class="form-control" id="city" placeholder="City (e.g. Colombo)" required>
+            </div>
+            <div class="col-md-2">
+              <input type="text" class="form-control" id="postal" placeholder="Postal Code" required>
+            </div>
+          </div>
+        </div>
+
+        <button type="button" onclick="submitOrder()" class="btn btn-primary btn-lg w-100 mb-4">
+          Submit Order
+        </button>
+      </form>
+
+      <div class="mb-3">
+        <label for="orderId" class="form-label fw-bold">Order ID (from response)</label>
+        <div class="input-group">
+          <input type="text" class="form-control" id="orderId" placeholder="Paste order ID here" readonly>
+          <button class="btn btn-outline-primary" type="button" onclick="connectWebSocket()">Connect to Updates</button>
+        </div>
+      </div>
+
+      <div id="status" class="alert alert-info">
+        Status will appear here...
+      </div>
+
+      <div id="alertBox"></div>
+    </div>
+  </div>
+
+  <script>
+    let ws = null;
+
+    async function submitOrder() {
+      // Get values from inputs
+      const itemsStr = document.getElementById("items").value.trim();
+      const street = document.getElementById("street").value.trim();
+      const city = document.getElementById("city").value.trim();
+      const postal = document.getElementById("postal").value.trim();
+      if (!itemsStr || !street || !city || !postal) {
+        showAlert("Please fill all fields", "danger");
+        return;
+      }
+
+      const items = itemsStr.split(",").map(item => item.trim());
+
+      const payload = {
+        items: items,
+        addresses: [{
+          street: street,
+          city: city,
+          postal_code: postal
+        }]
+      };
+
+      try {
+        const res = await fetch('/api/orders', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+
+        if (!res.ok) throw new Error(await res.text());
+
+        const data = await res.json();
+        alert("Order created! ID = " + data.order_id);
+        document.getElementById("orderId").value = data.order_id;
+        document.getElementById("orderId").removeAttribute("readonly"); // optional: allow editing
+
+        showAlert("Success: Order submitted! Connect to see updates.", "success");
+      } catch (err) {
+        showAlert("Error: " + err.message, "danger");
+      }
+    }
+
+    function connectWebSocket() {
+      const orderId = document.getElementById("orderId").value.trim();
+      if (!orderId) return showAlert("Please enter or submit an order ID first", "warning");
+
+      if (ws) ws.close(); // close previous if open
+
+      ws = new WebSocket(`ws://localhost:8000/ws/status/${orderId}`);
+
+      ws.onopen = () => {
+        document.getElementById("status").innerHTML = "WebSocket connected. Waiting for updates...";
+        document.getElementById("status").className = "alert alert-success";
+      };
+
+      ws.onmessage = (event) => {
+        const data = JSON.parse(event.data);
+        document.getElementById("status").innerHTML = `
+          <strong>Status:</strong> ${data.status}<br>
+          <strong>Details:</strong> ${data.details || "No additional info"}
+        `;
+      };
+
+      ws.onclose = () => {
+        document.getElementById("status").innerHTML += "<br><em>Connection closed.</em>";
+        document.getElementById("status").className = "alert alert-secondary";
+      };
+
+      ws.onerror = () => {
+        showAlert("WebSocket error – check if server is running", "danger");
+      };
+    }
+
+    function showAlert(message, type) {
+      const box = document.getElementById("alertBox");
+      box.innerHTML = `<div class="alert alert-${type} alert-dismissible fade show" role="alert">
+        ${message}
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+      </div>`;
+    }
+  </script>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
